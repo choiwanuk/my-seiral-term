@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Serial Terminal</title>
+    <style>
+        body { font-family: sans-serif; margin: 20px; line-height: 1.6; }
+        #terminal { width: 100%; height: 300px; background: #1e1e1e; color: #00ff00; padding: 10px; overflow-y: scroll; margin-bottom: 10px; border-radius: 5px; white-space: pre-wrap; }
+        .controls { margin-bottom: 20px; display: flex; gap: 10px; align-items: center; }
+        input[type="text"] { flex-grow: 1; padding: 8px; }
+        button { padding: 8px 15px; cursor: pointer; background-color: #007bff; color: white; border: none; border-radius: 3px; }
+        button:disabled { background-color: #ccc; }
+        .status { font-weight: bold; margin-left: 10px; }
+    </style>
+</head>
+<body>
+
+    <h2>Web Serial Terminal</h2>
+
+    <div class="controls">
+        <button id="connectBtn">포트 연결</button>
+        <button id="disconnectBtn" disabled>연결 해제</button>
+        <span>Baud Rate: <strong>115200</strong></span>
+        <span id="statusLabel" class="status" style="color: red;">연결 안 됨</span>
+    </div>
+
+    <div id="terminal"></div>
+
+    <div class="controls">
+        <input type="text" id="commandInput" placeholder="보낼 메시지를 입력하세요..." disabled>
+        <button id="sendBtn" disabled>Send</button>
+    </div>
+
+    <script>
+        let port;
+        let writer;
+        let reader;
+        const baudRate = 115200;
+
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+        const sendBtn = document.getElementById('sendBtn');
+        const commandInput = document.getElementById('commandInput');
+        const terminal = document.getElementById('terminal');
+        const statusLabel = document.getElementById('statusLabel');
+
+        // 터미널에 텍스트 출력
+        function logToTerminal(text) {
+            terminal.textContent += text;
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        // 포트 연결 함수
+        connectBtn.addEventListener('click', async () => {
+            try {
+                // 브라우저 포트 선택창 띄우기
+                port = await navigator.serial.requestPort();
+                await port.open({ baudRate: baudRate });
+
+                statusLabel.textContent = "연결됨";
+                statusLabel.style.color = "green";
+                
+                connectBtn.disabled = true;
+                disconnectBtn.disabled = false;
+                sendBtn.disabled = false;
+                commandInput.disabled = false;
+
+                readLoop(); // 데이터 수신 시작
+            } catch (error) {
+                console.error('연결 실패:', error);
+                alert('포트 연결에 실패했습니다.');
+            }
+        });
+
+        // 데이터 수신 루프
+        async function readLoop() {
+            while (port.readable) {
+                reader = port.readable.getReader();
+                try {
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) break;
+                        const decoder = new TextDecoder();
+                        logToTerminal(decoder.decode(value));
+                    }
+                } catch (error) {
+                    console.error('읽기 오류:', error);
+                } finally {
+                    reader.releaseLock();
+                }
+            }
+        }
+
+        // 데이터 송신 함수
+        async function sendData() {
+            const data = commandInput.value;
+            if (!data || !port.writable) return;
+
+            const encoder = new TextEncoder();
+            writer = port.writable.getWriter();
+            await writer.write(encoder.encode(data + "\r\n")); // 줄바꿈 포함 전송
+            writer.releaseLock();
+
+            logToTerminal(`\n[Sent]: ${data}\n`);
+            commandInput.value = '';
+            commandInput.focus();
+        }
+
+        sendBtn.addEventListener('click', sendData);
+
+        // 엔터키 입력 시 전송
+        commandInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendData();
+        });
+
+        // 연결 해제
+        disconnectBtn.addEventListener('click', async () => {
+            if (port) {
+                await port.close();
+                statusLabel.textContent = "연결 안 됨";
+                statusLabel.style.color = "red";
+                connectBtn.disabled = false;
+                disconnectBtn.disabled = true;
+                sendBtn.disabled = true;
+                commandInput.disabled = true;
+            }
+        });
+    </script>
+</body>
+</html>
